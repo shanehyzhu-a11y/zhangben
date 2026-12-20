@@ -35,6 +35,12 @@ main{padding:calc(env(safe-area-inset-top) + 18px) 18px 110px;max-width:560px;ma
 .hero .big.neg{color:var(--redd)}
 .chip{display:inline-block;background:var(--mintbg);color:var(--mintd);font-size:13px;font-weight:600;border-radius:999px;padding:6px 12px}
 .chip.red{background:#fdecec;color:var(--redd)}
+.rate{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 4px}
+.rate div{background:var(--mintbg);border-radius:12px;padding:10px 4px}
+.rate div.red{background:#fdecec}
+.rate small{display:block;font-size:12px;color:var(--mute)}
+.rate b{font-size:20px;font-weight:800;color:var(--ink,#15233b)}
+.rate div.red b{color:var(--redd)}
 .calc{margin-top:12px;font-size:12.5px;color:var(--mute);line-height:1.7}
 .card{background:var(--soft);border-radius:20px;padding:14px 16px;margin-top:12px}
 .card h3{font-size:14px;color:var(--mute2);font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -101,6 +107,6 @@ svg text{font:11px -apple-system,"PingFang SC",sans-serif;fill:var(--mute)}
   <p style="margin-top:14px"><button class="pri" id="lgGo" style="width:100%">进入</button></p>
   <p class="empty" id="lgErr"></p>
 </div>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

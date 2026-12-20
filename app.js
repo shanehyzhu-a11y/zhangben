@@ -81,6 +81,8 @@ function renderHome() {
   const cashNet = D.cash.reduce((a, r) => a + r._a, 0);
   const upcoming = [];
   D.bills.forEach(b => billDates(b, t, P.next).forEach(due => { if (!billPaid(b, due, D.flow)) upcoming.push({ b, due }); }));
+  // 时间线里写了金额、要交/付/还的一次性款项，也算进发薪前要扣
+  D.tl.filter(x => x.状态 !== '完成' && x.日期 >= t && x.日期 < P.next && /交|付|还/.test(x.事项 || '')).forEach(x => { const m = String(x.事项).match(/\$\s?([\d,]+(?:\.\d+)?)/); if (m) upcoming.push({ b: { 名称: x.事项, 金额: money(m[1]), 类别: '一次性' }, due: x.日期 }); });
   const billSum = upcoming.reduce((a, x) => a + x.b.金额, 0);
   const g = D.goals[0]; const fund = g ? fundBalance(g, P, D.paydays) : 0;
   const can = onHand + cashNet - billSum - fund;
@@ -97,7 +99,8 @@ function renderHome() {
     <div class="hero">
       <div class="l">到下次发薪前还能花</div>
       <div class="big num${can < 0 ? ' neg' : ''}">${usd(can)}</div>
-      <span class="chip${can < 0 ? ' red' : ''}">${P.left} 天后发工资 · 每天约 ${usd(Math.max(0, perDay))}</span>
+      <span class="chip${can < 0 ? ' red' : ''}">${P.left} 天后发工资</span>
+      <div class="rate num">${[['每天', 1], ['每周', 7], ['每月', 30]].map(([k, n]) => `<div class="${perDay < 0 ? 'red' : ''}"><small>${k}</small><b>${usd(Math.max(0, perDay) * n)}</b></div>`).join('')}</div>
       <div class="calc num">账上 ${usd(onHand)}${cashNet ? ` + 现金 ${usd(cashNet)}` : ''} − 发薪前要扣 ${usd(billSum)}${fund ? ` − 买车基金 ${usd(fund)}` : ''}</div>
       ${!personal.length ? '<div class="calc">还没有账户余额，银行助手更新一次流水就有了</div>' : ''}
     </div>
