@@ -160,6 +160,7 @@ function renderHome() {
       ${saved ? `<div class="calc num">从 ${md(planStart)} 开始，比上限${saved >= 0 ? '少花了 ' + usd(saved) : '多花了 ' + usd(-saved)}</div>` : ''}
       <div class="calc">${esc(ageTxt)}</div>
     </div>
+    ${(() => { const P = D.bal.filter(r => !isBiz(r)); if (!P.length) return ''; const tot = P.reduce((a, r) => a + r._a, 0); return `<div class="card"><h3><span>银行账户余额</span><b class="num" style="font-size:22px;color:var(--ink)">${usd2(tot)}</b></h3>${P.map(r => `<div class="tx"><div>${esc(shortAcct(r['账户']).replace(/\s*私人/, ''))}</div><b class="num">${usd2(r._a)}</b></div>`).join('')}<div class="mute2" style="margin-top:6px">${upd ? '更新于 ' + md(upd) + ' ' + upd.slice(11, 16) : ''}</div></div>`; })()}
     <div class="card"><h3><span>即将扣款</span><span class="mute2">前一天会提醒你</span></h3>
       <div class="scroll3">${up.map(x => `<div class="tx"><div>${esc(x.名称)}<small>${fmtDay(x.due)}${x.类别 ? ' · ' + esc(x.类别) : ''}</small></div><b class="num${x.due === addD(t, 1) ? ' soon' : ''}">${usd2(x.金额)}</b></div>`).join('') || '<div class="empty">35 天内没有扣款</div>'}</div></div>
     ${fundTxt}
