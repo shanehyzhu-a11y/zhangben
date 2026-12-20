@@ -113,7 +113,8 @@ function upcomingCharges(D, from, days) {
   return out.sort((a, b) => a.due.localeCompare(b.due) || b.金额 - a.金额);
 }
 function onHandNow(D) { return D.bal.filter(r => !isBiz(r)).reduce((a, r) => a + r._a, 0) + D.cash.reduce((a, r) => a + r._a, 0); }
-function avgLiving(D, t, n = 14) { return sumAbs(livingIn(D, addD(t, -n), addD(t, -1))) / n; }
+// 最近 10 天（含今天）的日常开销；单笔 $50 以上的当一次性（罚单之类），不算进平均
+function avgLiving(D, t, n = 10) { return sumAbs(livingIn(D, addD(t, -(n - 1)), t).filter(r => Math.abs(r._a) < 50)) / n; }
 function project(D, t, endDay, daily) {
   const net = money(D.set['每期工资到手']) || 0; let bal = onHandNow(D); const pts = [{ d: t, v: bal }], ev = {};
   const addEv = (d, s) => (ev[d] = ev[d] || []).push(s);
@@ -263,14 +264,14 @@ function renderPlan() {
   const g = D.goals[0], endDay = [addD(t, 28), g && g.开始 ? g.开始 : ''].sort().pop();
   const A = project(D, t, endDay, () => avg), B = project(D, t, endDay, d => capOf(D, d));
   const minOf = P => P.pts.slice(1).reduce((m, p) => p.v < m.v ? p : m, P.pts[1] || P.pts[0]);
-  const mA = minOf(A), mB = minOf(B), endA = A.pts[A.pts.length - 1].v, endB = B.pts[B.pts.length - 1].v;
+  const mA = minOf(A), mB = minOf(B), dl = p => (+p.d.slice(5, 7)) + '/' + (+p.d.slice(8)), endA = A.pts[A.pts.length - 1].v, endB = B.pts[B.pts.length - 1].v;
   const evs = Object.keys(B.ev).sort().slice(0, 12).map(d => `${(+d.slice(5, 7))}/${+d.slice(8)} ${B.ev[d].join('、')}`).join(' · ');
   const caps = D.caps;
   $('plan').innerHTML = `<div class="top"><div class="brand"><i></i>规划</div></div>
-    <div class="tiles"><div><small>最近每天日常开销</small><b class="num">${usd(avg)}</b><em>不含房租订阅保险</em></div><div><small>最近 14 天一共</small><b class="num">${usd(tot)}</b><em>日常开销</em></div></div>
+    <div class="tiles"><div><small>最近 10 天每天日常开销</small><b class="num">${usd(avg)}</b><em>不含房租订阅保险和 $50 以上一次性</em></div><div><small>最近 14 天一共</small><b class="num">${usd(tot)}</b><em>日常开销，含罚单这类一次性</em></div></div>
     <div class="legend"><span><i style="background:#257de0"></i>吃饭</span><span><i style="background:#00b894"></i>交通充电</span><span><i style="background:#f2a600"></i>购物其他</span><span><i style="background:#c9ced8"></i>固定扣款</span></div>
     <div style="position:relative;height:230px;margin-bottom:22px"><canvas id="pastChart" role="img" aria-label="最近14天每天开销"></canvas></div>
-    <div class="tiles"><div><small>最低点 ${(+mB.d.slice(5, 7))}/${+mB.d.slice(8)}</small><b class="num">${usd(mA.v)} → ${usd(mB.v)}</b><em>照现在 → 按计划</em></div><div><small>${(+endDay.slice(5, 7))}/${+endDay.slice(8)} 账上</small><b class="num">${usd(endA)} → ${usd(endB)}</b><em>照现在 → 按计划</em></div></div>
+    <div class="tiles"><div><small>账上最少的那天</small><b class="num">${usd(mA.v)} → ${usd(mB.v)}</b><em>照现在 ${dl(mA)} → 按计划 ${dl(mB)}</em></div><div><small>${(+endDay.slice(5, 7))}/${+endDay.slice(8)} 账上</small><b class="num">${usd(endA)} → ${usd(endB)}</b><em>照现在 → 按计划</em></div></div>
     <div class="legend"><span><i class="dot"></i>照现在 每天 ${usd(avg)}</span><span><i style="background:#257de0;height:3px"></i>按计划 每天 ${usd(caps.def)} 左右</span></div>
     <div style="position:relative;height:270px"><canvas id="projChart" role="img" aria-label="往后账上余额预测"></canvas></div>
     <p class="empty">${esc(evs)}</p>
