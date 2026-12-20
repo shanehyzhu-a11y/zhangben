@@ -121,18 +121,27 @@ function upcomingCharges(D, from, days) {
 function onHandNow(D) { return D.bal.filter(r => !isBiz(r)).reduce((a, r) => a + r._a, 0) + D.cash.reduce((a, r) => a + r._a, 0); }
 // 最近 10 天（含今天）的日常开销；单笔 $50 以上的当一次性（罚单之类），不算进平均
 function avgLiving(D, t, n = 10) { return sumAbs(livingIn(D, addD(t, -(n - 1)), t).filter(r => Math.abs(r._a) < 50)) / n; }
+// 往后推算余额。长期规律：每期发工资；每月固定扣款；时间线里写的进出；
+// 时间线里最后一笔补助之后，按"每期补助（平均）"在发薪日加上；到了攒钱目标那天，把那笔钱花掉
 function project(D, t, endDay, daily) {
-  const net = money(D.set['每期工资到手']) || 0; let bal = onHandNow(D); const pts = [{ d: t, v: bal }], ev = {};
+  const net = money(D.set['每期工资到手']) || 0, avgCash = money(D.set['每期现金收入']) || 0;
+  const lastPlus = D.tl.filter(x => tlMoney(x) > 0).map(x => x.日期).sort().pop() || t;
+  let bal = onHandNow(D); const pts = [{ d: t, v: bal }], ev = {}, goalVals = {};
   const addEv = (d, s) => (ev[d] = ev[d] || []).push(s);
   for (let d = addD(t, 1); d <= endDay; d = addD(d, 1)) {
     bal -= daily(d);
-    if (D.paydays.includes(+d.slice(8)) && net) { bal += net; addEv(d, '工资 +' + usd(net)); }
+    if (D.paydays.includes(+d.slice(8))) {
+      if (net) { bal += net; addEv(d, '工资 +' + usd(net)); }
+      if (avgCash && d > lastPlus) { bal += avgCash; addEv(d, '补助(平均) +' + usd(avgCash)); }
+    }
     D.bills.forEach(b => billDates(b, d, addD(d, 1)).forEach(() => { bal -= b.金额; if (b.金额 >= 50) addEv(d, b.名称 + ' −' + usd(b.金额)); }));
     D.tl.forEach(x => { if (x.日期 === d) { const v = tlMoney(x); if (v) { bal += v; addEv(d, (v > 0 ? '补助/进账 +' : '') + (v > 0 ? usd(v) : x.事项)); } } });
+    D.goals.forEach(g => { if (g.开始 === d) { goalVals[g.名称] = bal; bal -= g.目标; addEv(d, g.名称 + ' −' + usd(g.目标)); } });
     pts.push({ d, v: bal });
   }
-  return { pts, ev };
+  return { pts, ev, goalVals };
 }
+const lastGoalDay = (D, t) => [addD(t, 28)].concat(D.goals.map(g => g.开始).filter(Boolean)).sort().pop();
 function fmtDay(d) { const t = today(); if (d === t) return '今天'; if (d === addD(t, 1)) return '明天'; if (d === addD(t, -1)) return '昨天'; return md(d) + ' ' + WD[new Date(dnum(d) * 864e5).getUTCDay()]; }
 
 // ---------- 首页 ----------
@@ -147,8 +156,8 @@ function renderHome() {
   const upd = D.bal.map(r => String(r['更新时间'] || '')).filter(Boolean).sort().pop() || '';
   const age = upd ? (Date.now() - new Date(upd.replace(' ', 'T') + (upd.length > 10 ? ':00' : 'T12:00:00') + '-07:00').getTime()) / 3600e3 : null;
   const ageTxt = age == null ? '还没有流水' : age < 1 ? '银行流水刚刚更新' : age < 24 ? `银行流水 ${Math.round(age)} 小时前更新，之后刷卡的还没算进来` : `银行流水 ${Math.floor(age / 24)} 天没更新了，该让银行助手更新`;
-  const g = D.goals[0]; let fundTxt = '';
-  if (g && g.开始) { const P = project(D, t, g.开始 > t ? g.开始 : t, d => capOf(D, d)); const v = P.pts[P.pts.length - 1].v; fundTxt = `<div class="card"><h3><span>${esc(g.名称)}</span><span class="num">${md(g.开始)}预计 ${usd(v)} / ${usd(g.目标)}</span></h3><div class="bar"><i style="width:${Math.max(0, Math.min(100, v / g.目标 * 100))}%"></i></div></div>`; }
+  const goals = D.goals.filter(g => g.开始 && g.开始 >= t).sort((a, b) => a.开始.localeCompare(b.开始)); let fundTxt = '';
+  if (goals.length) { const P = project(D, t, goals[goals.length - 1].开始, d => capOf(D, d)); fundTxt = `<div class="card"><h3><span>攒钱目标</span><span class="mute2">按计划花，到那天预计有</span></h3><div class="scroll3" style="max-height:196px">${goals.map(g => { const v = g.开始 === t ? onHandNow(D) : (P.goalVals[g.名称] ?? 0); return `<div class="goal"><div class="h"><b>${esc(g.名称)}</b><span class="num">${md(g.开始)} · ${usd(v)} / ${usd(g.目标)}</span></div><div class="bar${v < g.目标 ? ' short' : ''}"><i style="width:${Math.max(0, Math.min(100, v / g.目标 * 100))}%"></i></div><small class="mute2">${v >= g.目标 ? '够了，还多 ' + usd(v - g.目标) : '还差 ' + usd(g.目标 - v)}</small></div>`; }).join('')}</div></div>`; }
   $('home').innerHTML = `
     <div class="top"><div class="brand"><i></i>账本</div><div class="date">${md(t)} ${WD[new Date().getDay()]}</div></div>
     <div class="seg" id="hSeg">${[['day', '今天'], ['week', '这周'], ['month', '这个月']].map(([k, n]) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -277,11 +286,11 @@ function renderPlan() {
   past.forEach(d => { const L = livingIn(D, d, d), s = [0, 0, 0]; L.forEach(r => s[grp(r)] += Math.abs(r._a)); const fixed = sumAbs(D.all.filter(r => r._d === d && r._a < 0 && !isXfer(r) && !isBiz(r) && isBillRow(D, r))); series[0].push(s[0]); series[1].push(s[1]); series[2].push(s[2]); series[3].push(fixed); });
   const tot = series.slice(0, 3).flat().reduce((a, v) => a + v, 0), avg = avgLiving(D, t);
   // 往后预测：照现在 vs 按计划
-  const g = D.goals[0], endDay = [addD(t, 28), g && g.开始 ? g.开始 : ''].sort().pop();
+  const endDay = lastGoalDay(D, t);
   const A = project(D, t, endDay, () => avg), B = project(D, t, endDay, d => capOf(D, d));
   const minOf = P => P.pts.slice(1).reduce((m, p) => p.v < m.v ? p : m, P.pts[1] || P.pts[0]);
   const mA = minOf(A), mB = minOf(B), dl = p => (+p.d.slice(5, 7)) + '/' + (+p.d.slice(8)), endA = A.pts[A.pts.length - 1].v, endB = B.pts[B.pts.length - 1].v;
-  const evs = Object.keys(B.ev).sort().slice(0, 12).map(d => `${(+d.slice(5, 7))}/${+d.slice(8)} ${B.ev[d].join('、')}`).join(' · ');
+  const evs = Object.keys(B.ev).sort().slice(0, 16).map(d => `${(+d.slice(5, 7))}/${+d.slice(8)} ${B.ev[d].join('、')}`).join(' · ');
   const caps = D.caps;
   $('plan').innerHTML = `<div class="top"><div class="brand"><i></i>规划</div></div>
     <div class="tiles"><div><small>最近 10 天每天日常开销</small><b class="num">${usd(avg)}</b><em>不含房租订阅保险和 $50 以上一次性</em></div><div><small>最近 14 天一共</small><b class="num">${usd(tot)}</b><em>日常开销，含罚单这类一次性</em></div></div>
@@ -298,9 +307,11 @@ function renderPlan() {
         <button id="capSave" style="width:100%;margin-top:6px">保存每天上限</button></div>
       ${editor('时间线', '时间线', [['日期', 'date', '110px'], ['事项', 'text', '1fr'], ['状态', 'text', '64px']], D.tl.slice().sort((a, b) => a.日期.localeCompare(b.日期)).map(x => ({ '日期': x.日期, '事项': x.事项, '状态': x.状态 })), '写 "+$775" 是进账，写 "交/付/还 $300" 是一次性支出，都会算进预测。状态写"完成"就划掉。')}
       ${editor('固定账单', '固定扣款', [['名称', 'text', '1fr'], ['金额', 'num', '70px'], ['每月几号', 'num', '46px'], ['类别', 'text', '56px']], D.bills.map(b => ({ '名称': b.名称, '金额': b.金额, '每月几号': b.日, '类别': b.类别 })), '类别写 订阅/车/话费/银行费/房租。银行里同金额前后 5 天内扣过，就当已付。')}
-      ${editor('目标', '攒钱目标', [['名称', 'text', '1fr'], ['目标金额', 'num', '80px'], ['已存', 'num', '60px'], ['开始日期', 'date', '110px']], D.goals.map(g => ({ '名称': g.名称, '目标金额': g.目标, '已存': g.已存, '开始日期': g.开始 })), '"开始日期"是要用钱的那天，首页会显示那天预计有多少。')}
+      ${editor('目标', '攒钱目标', [['名称', 'text', '1fr'], ['目标金额', 'num', '80px'], ['已存', 'num', '60px'], ['开始日期', 'date', '110px']], D.goals.map(g => ({ '名称': g.名称, '目标金额': g.目标, '已存': g.已存, '开始日期': g.开始 })), '"开始日期"是要用钱的那天。首页会显示到那天预计有多少；预测图会画到最远的那个目标，并在那天把这笔钱算作花掉。')}
       <div class="card"><h3><span>工资</span></h3>
         <div class="g2"><div><label for="sPay">发薪日</label><input id="sPay" value="${esc(D.set['发薪日'] || '1,16')}"></div><div><label for="sNet">每期工资到手</label><input id="sNet" inputmode="decimal" value="${esc(D.set['每期工资到手'] || '')}" placeholder="税后"></div></div>
+        <label for="sCash">每期补助（平均）</label><input id="sCash" inputmode="decimal" value="${esc(D.set['每期现金收入'] || '')}" placeholder="0">
+        <p class="empty">时间线里写了具体补助的日子以内，按时间线算；再往后，每次发工资时按这个平均数加上去。</p>
         <p style="margin-top:12px"><button class="pri" id="sGo" style="width:100%">保存</button></p></div>
     </details>
     <p class="empty" style="text-align:center;margin-top:14px"><a href="https://shanehyzhu-a11y.github.io/paodian/?v=pay" style="color:var(--mute2)">去跑店收入页 ›</a></p>`;
@@ -313,7 +324,7 @@ function renderPlan() {
     parts.push('默认:' + (parseFloat($('capDef').value) || 25));
     try { await apiPost({ a: 'setting', settings: { '每日上限': parts.join(';') } }); toast('已保存'); load(true); } catch (e) { toast('没存上：' + e.message, 3500); }
   };
-  $('sGo').onclick = async () => { try { await apiPost({ a: 'setting', settings: { '发薪日': $('sPay').value.trim(), '每期工资到手': parseFloat($('sNet').value) || '' } }); toast('已保存'); load(true); } catch (e) { toast('没存上：' + e.message, 3500); } };
+  $('sGo').onclick = async () => { try { await apiPost({ a: 'setting', settings: { '发薪日': $('sPay').value.trim(), '每期工资到手': parseFloat($('sNet').value) || '', '每期现金收入': parseFloat($('sCash').value) || 0 } }); toast('已保存'); load(true); } catch (e) { toast('没存上：' + e.message, 3500); } };
   S.drawPlan = () => { if (!window.Chart) return; Chart.defaults.animation = false;
   const lab = d => (+d.slice(5, 7)) + '/' + (+d.slice(8));
   const bar = (l, c, v) => ({ label: l, data: v, backgroundColor: c, borderColor: '#fff', borderWidth: { top: 2 }, borderRadius: 3, borderSkipped: 'bottom', maxBarThickness: 20 });
