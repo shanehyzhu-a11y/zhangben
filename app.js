@@ -244,17 +244,17 @@ function renderSubs() {
   const list = D.bills.map(b => { const nx = billDates(b, t, addD(t, 45)).find(due => !billPaid(b, due, D.flow)) || billDates(b, addD(t, 1), addD(t, 45))[0]; return Object.assign({}, b, { nx }); }).sort((a, b) => b.金额 - a.金额);
   const subs = list.filter(b => b.类别 !== '房租').sort((a, b) => String(a.nx).localeCompare(String(b.nx)));
   const byC = {}; subs.forEach(b => byC[b.类别 || '其他'] = (byC[b.类别 || '其他'] || 0) + b.金额);
-  const H = 340;
+  const H = 300;
   $('subs').innerHTML = `<div class="top"><div class="brand"><i></i>订阅和自动扣费</div></div>
     <div class="legend">${Object.keys(byC).map(c => `<span><i style="background:${SUBC[c] || '#9aa3b2'}"></i>${esc(c)} ${usd(byC[c])}/月</span>`).join('')}</div>
-    <div style="position:relative;height:${H}px"><canvas id="subChart" role="img" aria-label="每月自动扣费：${esc(subs.map(b => b.名称 + ' ' + usd2(b.金额)).join('，'))}"></canvas></div>
+    ${subs.length > 6 ? '<p class="mute2" style="text-align:right;margin:0 0 4px">左右滑动看全部 ›</p>' : ''}<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><div style="position:relative;height:${H}px;min-width:${subs.length * 48 + 50}px"><canvas id="subChart" role="img" aria-label="每月自动扣费：${esc(subs.map(b => b.名称 + ' ' + usd2(b.金额)).join('，'))}"></canvas></div></div>
     <div class="card"><h3><span>下次扣款</span><span class="mute2">前一天会提醒你</span></h3>
       ${list.slice().sort((a, b) => String(a.nx).localeCompare(String(b.nx))).map(b => `<div class="tx"><div>${esc(b.名称)}<small>${b.nx ? fmtDay(b.nx) : ''} · 每月 ${b.日} 号${b.备注 ? ' · ' + esc(b.备注) : ''}</small></div><b class="num${b.nx === addD(t, 1) ? ' soon' : ''}">${usd2(b.金额)}</b></div>`).join('')}</div>
     <p class="empty" style="text-align:center">要加、删、改，去"规划"最下面的"固定扣款"</p>`;
   S.drawSubs = () => { if (!window.Chart) return; Chart.defaults.animation = false;
     if (S.subChart) S.subChart.destroy();
-    S.subChart = new Chart($('subChart'), { type: 'bar', data: { labels: subs.map(b => (b.nx ? (+b.nx.slice(5, 7)) + '/' + (+b.nx.slice(8)) + ' ' : '') + b.名称.replace('汽车保险', '保险').replace(' 月费', '').replace(' Cloud', '')), datasets: [{ data: subs.map(b => b.金额), backgroundColor: subs.map(b => SUBC[b.类别] || '#9aa3b2'), borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 26 }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => subs[c[0].dataIndex].名称, label: c => '$' + c.raw.toFixed(2) } } }, scales: { x: { grid: { display: false }, ticks: { color: '#15233b', font: { size: 11 }, autoSkip: false, minRotation: 55, maxRotation: 55 } }, y: { grid: { color: '#eef1f6' }, ticks: { color: '#8a94a6', callback: v => '$' + v } } } } });
+    S.subChart = new Chart($('subChart'), { type: 'bar', data: { labels: subs.map(b => [b.nx ? (+b.nx.slice(5, 7)) + '/' + (+b.nx.slice(8)) : '', b.名称.replace('Tesla 汽车保险', '车险').replace('Tesla 订阅', 'Tesla').replace(' 月费', '').replace(' Cloud', '')]), datasets: [{ data: subs.map(b => b.金额), backgroundColor: subs.map(b => SUBC[b.类别] || '#9aa3b2'), borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 26 }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => subs[c[0].dataIndex].名称, label: c => '$' + c.raw.toFixed(2) } } }, scales: { x: { grid: { display: false }, ticks: { color: '#15233b', font: { size: 11 }, autoSkip: false, minRotation: 0, maxRotation: 0 } }, y: { grid: { color: '#eef1f6' }, ticks: { color: '#8a94a6', callback: v => '$' + v } } } } });
   };
   if ($('subs').classList.contains('on')) S.drawSubs();
 }
