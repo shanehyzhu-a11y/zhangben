@@ -87,6 +87,12 @@ function capRules(D) {
   return { rules, def };
 }
 function capOf(D, day) { const R = D.caps; const r = R.rules.find(x => day >= x.a && day <= x.b); return r ? r.v : R.def; }
+// 超支往后摊：从计划第一天起，哪天超了，超出的部分从第二天的上限里扣，直到扣完
+function debtAt(D, day) {
+  const ps = (D.caps.rules[0] && D.caps.rules[0].a) || day; let debt = 0;
+  for (let d = ps; d < day; d = addD(d, 1)) debt = Math.max(0, debt + sumAbs(livingIn(D, d, d)) - capOf(D, d));
+  return debt;
+}
 const billKey = b => String(b.名称 || '').toLowerCase().split(/[\s（(]/)[0];
 function isBillRow(D, r) { const p = String(r['付款方/摘要'] || '').toLowerCase(); return D.bills.some(b => billKey(b) && p.includes(billKey(b)) && Math.abs(Math.abs(r._a) - b.金额) <= 1.5); }
 const LIVING = /^(Food and drink|Transportation|Shopping|Personal care|Travel|Medical)$/;
@@ -132,12 +138,12 @@ function fmtDay(d) { const t = today(); if (d === t) return '今天'; if (d === 
 // ---------- 首页 ----------
 function renderHome() {
   const D = S.dd, t = today(), kind = S.homeRange || 'day', R = rangeOf(kind, t), ps = (D.caps.rules[0] && D.caps.rules[0].a) || ''; if (ps > R.a && ps <= R.b) R.a = ps;
-  const caps = daysIn(R.a, R.b).reduce((a, d) => a + capOf(D, d), 0);
+  const base = daysIn(R.a, R.b).reduce((a, d) => a + capOf(D, d), 0), debt = debtAt(D, R.a), caps = Math.max(0, base - debt);
   const spent = sumAbs(livingIn(D, R.a, R.b));
-  const left = caps - spent;
+  const left = base - debt - spent;
   const planStart = (D.caps.rules[0] && D.caps.rules[0].a) || t;
   const saved = daysIn(planStart, addD(t, -1)).reduce((a, d) => a + capOf(D, d) - sumAbs(livingIn(D, d, d)), 0);
-  const up = upcomingCharges(D, t, 35);
+  const up = upcomingCharges(D, t, 35).filter(x => x.类别 !== '一次性');
   const upd = D.bal.map(r => String(r['更新时间'] || '')).filter(Boolean).sort().pop() || '';
   const age = upd ? (Date.now() - new Date(upd.replace(' ', 'T') + (upd.length > 10 ? ':00' : 'T12:00:00') + '-07:00').getTime()) / 3600e3 : null;
   const ageTxt = age == null ? '还没有流水' : age < 1 ? '银行流水刚刚更新' : age < 24 ? `银行流水 ${Math.round(age)} 小时前更新，之后刷卡的还没算进来` : `银行流水 ${Math.floor(age / 24)} 天没更新了，该让银行助手更新`;
@@ -150,6 +156,7 @@ function renderHome() {
       <div class="l">${R.name}还能花</div>
       <div class="big num${left < 0 ? ' neg' : ''}">${usd(left)}</div>
       <span class="chip${left < 0 ? ' red' : ''}">${left < 0 ? '超了 ' + usd(-left) : '上限 ' + usd(caps) + ' · 已花 ' + usd(spent)}</span>
+      ${debt > 0.5 ? `<div class="calc num">之前超了 ${usd(debt, 2)}，已经从${R.name}的上限里扣掉</div>` : ''}
       ${saved ? `<div class="calc num">从 ${md(planStart)} 开始，比上限${saved >= 0 ? '少花了 ' + usd(saved) : '多花了 ' + usd(-saved)}</div>` : ''}
       <div class="calc">${esc(ageTxt)}</div>
     </div>
@@ -187,7 +194,7 @@ function renderBudget() {
     return;
   }
   const cats = D.budget.map(b => b.类别).concat(Object.keys(byCat).filter(k => !D.budget.some(b => b.类别 === k)));
-  const sumB = D.budget.reduce((a, b) => a + b.额度, 0) || 1, totB = daysIn(R.a, R.b).reduce((a, d) => a + capOf(D, d), 0), fac = totB / (sumB * days), totS = Object.values(byCat).reduce((a, v) => a + v, 0);
+  const sumB = D.budget.reduce((a, b) => a + b.额度, 0) || 1, totB = Math.max(0, daysIn(R.a, R.b).reduce((a, d) => a + capOf(D, d), 0) - debtAt(D, R.a)), fac = totB / (sumB * days), totS = Object.values(byCat).reduce((a, v) => a + v, 0);
   const row = c => { const b = D.budget.find(x => x.类别 === c), s = byCat[c] || 0; if (!b) return `<div class="cat"><div class="h"><b>${esc(cn(c))}</b><span class="num">${usd(s)} · 没设预算</span></div></div>`; const lim = b.额度 * days * fac, r = lim ? s / lim : 0; return `<div class="cat${r > 1 ? ' over' : r >= .8 ? ' warn' : ''}"><div class="h"><b>${esc(cn(c))}</b><span class="num">${usd(s)} / ${usd(lim)}${r > 1 ? ' · 超 ' + usd(s - lim) : ''}</span></div><div class="bar"><i style="width:${Math.min(100, r * 100)}%"></i></div></div>`; };
   $('budget').innerHTML = `<div class="top"><div class="brand"><i></i>预算</div><button class="ghost" id="bEdit">改</button></div>
     <div class="seg" id="bSeg">${[['day', '一天'], ['week', '一周'], ['month', '一个月']].map(([k, n]) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -235,9 +242,9 @@ const SUBC = { '订阅': '#257de0', '车': '#00b894', '话费': '#f47230', '银�
 function renderSubs() {
   const D = S.dd, t = today();
   const list = D.bills.map(b => { const nx = billDates(b, t, addD(t, 45)).find(due => !billPaid(b, due, D.flow)) || billDates(b, addD(t, 1), addD(t, 45))[0]; return Object.assign({}, b, { nx }); }).sort((a, b) => b.金额 - a.金额);
-  const subs = list.filter(b => b.类别 !== '房租');
+  const subs = list.filter(b => b.类别 !== '房租').sort((a, b) => String(a.nx).localeCompare(String(b.nx)));
   const byC = {}; subs.forEach(b => byC[b.类别 || '其他'] = (byC[b.类别 || '其他'] || 0) + b.金额);
-  const H = subs.length * 40 + 60;
+  const H = 340;
   $('subs').innerHTML = `<div class="top"><div class="brand"><i></i>订阅和自动扣费</div></div>
     <div class="legend">${Object.keys(byC).map(c => `<span><i style="background:${SUBC[c] || '#9aa3b2'}"></i>${esc(c)} ${usd(byC[c])}/月</span>`).join('')}</div>
     <div style="position:relative;height:${H}px"><canvas id="subChart" role="img" aria-label="每月自动扣费：${esc(subs.map(b => b.名称 + ' ' + usd2(b.金额)).join('，'))}"></canvas></div>
@@ -246,8 +253,8 @@ function renderSubs() {
     <p class="empty" style="text-align:center">要加、删、改，去"规划"最下面的"固定扣款"</p>`;
   S.drawSubs = () => { if (!window.Chart) return; Chart.defaults.animation = false;
     if (S.subChart) S.subChart.destroy();
-    S.subChart = new Chart($('subChart'), { type: 'bar', data: { labels: subs.map(b => b.名称 + (b.nx ? ' · ' + (+b.nx.slice(5, 7)) + '/' + (+b.nx.slice(8)) : '')), datasets: [{ data: subs.map(b => b.金额), backgroundColor: subs.map(b => SUBC[b.类别] || '#9aa3b2'), borderRadius: 4, borderSkipped: 'left', maxBarThickness: 22 }] },
-      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => '$' + c.raw.toFixed(2) } } }, scales: { x: { grid: { color: '#eef1f6' }, ticks: { color: '#8a94a6', callback: v => '$' + v } }, y: { grid: { display: false }, ticks: { color: '#15233b', font: { size: 12 } } } } } });
+    S.subChart = new Chart($('subChart'), { type: 'bar', data: { labels: subs.map(b => (b.nx ? (+b.nx.slice(5, 7)) + '/' + (+b.nx.slice(8)) + ' ' : '') + b.名称.replace('汽车保险', '保险').replace(' 月费', '').replace(' Cloud', '')), datasets: [{ data: subs.map(b => b.金额), backgroundColor: subs.map(b => SUBC[b.类别] || '#9aa3b2'), borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 26 }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => subs[c[0].dataIndex].名称, label: c => '$' + c.raw.toFixed(2) } } }, scales: { x: { grid: { display: false }, ticks: { color: '#15233b', font: { size: 11 }, autoSkip: false, minRotation: 55, maxRotation: 55 } }, y: { grid: { color: '#eef1f6' }, ticks: { color: '#8a94a6', callback: v => '$' + v } } } } });
   };
   if ($('subs').classList.contains('on')) S.drawSubs();
 }
