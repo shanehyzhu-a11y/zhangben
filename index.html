@@ -65,6 +65,12 @@ main{padding:calc(env(safe-area-inset-top) + 18px) 18px 110px;max-width:560px;ma
 .seg button{min-height:34px;padding:6px 12px;font-size:13px;background:var(--soft);color:var(--mute2);border-radius:999px}
 .seg button.on{background:var(--ink);color:#fff}
 #hSeg,#bSeg{justify-content:center}
+.hero2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 4px}
+.hero2 .col{background:var(--soft);border-radius:16px;padding:14px 12px;text-align:center}
+.hero2 .l{font-size:13px;color:var(--mute2)}
+.big2{font-size:34px;font-weight:800;letter-spacing:-1px;margin:6px 0 4px;line-height:1.1}
+.big2.ok{color:var(--ink)}.big2.neg{color:var(--redd)}.big2.bank{color:var(--mintd)}
+.hero2 .sub{font-size:12px;color:var(--mute);line-height:1.6}
 .mhead{font-size:12px;color:var(--mute);font-weight:600;margin:14px 0 2px;display:flex;justify-content:space-between}
 label{display:block;font-size:12px;color:var(--mute);margin:10px 0 4px}
 .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
@@ -128,6 +134,6 @@ details.card[open]>summary{margin-bottom:8px}
   <p class="empty" id="lgErr"></p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
