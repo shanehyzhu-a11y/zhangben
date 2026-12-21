@@ -1,6 +1,6 @@
 {
 const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbw0JsKVMpy39ajhli-UrlZrnHKmi2x0ybxbJXPKdZWF9_m5mMUug51H2037FLy7TOk2/exec';
-const S = { api: DEFAULT_API, key: '', d: null, flowFilter: '全部', flowQ: '', editBudget: false };
+const S = { aiSeen: (() => { try { return localStorage.getItem('zb_aiseen') || ''; } catch (e) { return ''; } })(), api: DEFAULT_API, key: '', d: null, flowFilter: '全部', flowQ: '', editBudget: false };
 try { S.key = localStorage.getItem('zb_key') || ''; const c = JSON.parse(localStorage.getItem('zb_cache') || 'null'); if (c) S.d = c; } catch (e) {}
 
 // ---------- 小工具 ----------
@@ -160,7 +160,7 @@ function renderHome() {
   const goals = D.goals.filter(g => g.开始 && g.开始 >= t).sort((a, b) => a.开始.localeCompare(b.开始)); let fundTxt = '';
   if (goals.length) { const P = project(D, t, goals[goals.length - 1].开始, d => capOf(D, d)); fundTxt = `<div class="card"><h3><span>攒钱目标</span><span class="mute2">按计划花，到那天预计有</span></h3><div class="scroll3" style="max-height:196px">${goals.map(g => { const v = g.开始 === t ? onHandNow(D) : (P.goalVals[g.名称] ?? 0); return `<div class="goal"><div class="h"><b>${esc(g.名称)}</b><span class="num">${md(g.开始)} · ${usd(v)} / ${usd(g.目标)}</span></div><div class="bar${v < g.目标 ? ' short' : ''}"><i style="width:${Math.max(0, Math.min(100, v / g.目标 * 100))}%"></i></div><small class="mute2">${v >= g.目标 ? '够了，还多 ' + usd(v - g.目标) : '还差 ' + usd(g.目标 - v)}</small></div>`; }).join('')}</div></div>`; }
   $('home').innerHTML = `
-    <div class="top"><div class="brand"><i></i>账本</div><div class="date">${md(t)} ${WD[new Date().getDay()]}</div></div>
+    <div class="top"><div class="brand"><i></i>账本</div><div class="date">${md(t)} ${WD[new Date().getDay()]}${D.set['AI点评'] ? ` <button class="aiBtn" id="aiOpen">点评${S.aiSeen === D.set['AI点评日期'] ? '' : '<i></i>'}</button>` : ''}</div></div>
     <div class="seg" id="hSeg">${[['day', '今天'], ['week', '这周'], ['month', '这个月']].map(([k, n]) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${n}</button>`).join('')}</div>
     ${(() => { const P = D.bal.filter(r => !isBiz(r)), tot = P.reduce((a, r) => a + r._a, 0); return `<div class="hero2">
       <div class="col">
@@ -179,13 +179,13 @@ function renderHome() {
       ${saved ? `<div class="calc num">从 ${md(planStart)} 开始，比上限${saved >= 0 ? '少花了 ' + usd(saved) : '多花了 ' + usd(-saved)}</div>` : ''}
       <div class="calc">${esc(ageTxt)}</div>
     </div>`; })()}
-    ${D.set['AI点评'] ? `<div class="card ai"><h3><span>Claude 本周点评</span><span class="mute2">${esc(D.set['AI点评日期'] || '')}</span></h3>${String(D.set['AI点评']).split(/\n+/).map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}
     <div class="card"><h3><span>即将扣款</span><span class="mute2">前一天会提醒你</span></h3>
       <div class="scroll3">${up.map(x => `<div class="tx"><div>${esc(x.名称)}<small>${fmtDay(x.due)}${x.类别 ? ' · ' + esc(x.类别) : ''}</small></div><b class="num${x.due === addD(t, 1) ? ' soon' : ''}">${usd2(x.金额)}</b></div>`).join('') || '<div class="empty">35 天内没有扣款</div>'}</div></div>
     ${fundTxt}
     <div class="card"><h3><span>最近</span><button class="ghost" data-go="flow">全部 ›</button></h3>
       ${D.all.slice(0, 6).map(txRow).join('') || '<div class="empty">还没有流水</div>'}</div>`;
   $('hSeg').querySelectorAll('button').forEach(b => b.onclick = () => { S.homeRange = b.dataset.k; renderHome(); });
+  if ($('aiOpen')) $('aiOpen').onclick = openAI;
   bindGo('home');
 }
 const txRow = r => `<div class="tx"><div>${esc(r['付款方/摘要'] || r['备注'] || r['类型'] || '')}<small>${md(r._d)} · ${esc(shortAcct(r['账户']))}${r['类型'] ? ' · ' + esc(cn(r['类型'])) : ''}</small></div><b class="num ${r._a > 0 ? 'in' : 'out'}">${r._a > 0 ? '+' : '−'}${usd2(Math.abs(r._a)).replace('−', '')}</b></div>`;
@@ -364,6 +364,36 @@ function wireEditors() {
 
 // ---------- 框架 ----------
 function render() { if (!S.d) return; S.dd = data(); renderHome(); renderBudget(); renderFlow(); renderSubs(); renderPlan(); }
+// ---------- Claude 点评弹窗 ----------
+const CAR_RE = /SUPERCHARGER|CHEVRON|SHELL|ARCO|CONSERV FUEL|UPX|TOLL|EXPRESS LANES|TESLA|PARKING|CAR WASH/i;
+function monthAI(D) {
+  const m = {};
+  D.flow.forEach(r => {
+    if (r._a >= 0 || isBiz(r)) return;
+    const k = r._d.slice(0, 7), p = String(r['付款方/摘要'] || ''), ty = r['类型'] || '', a = -r._a;
+    const o = m[k] || (m[k] = { 吃饭: 0, 车: 0 });
+    if (ty === 'Food and drink') o.吃饭 += a;
+    else if (ty === 'Loan payments' || (CAR_RE.test(p) && ty !== '转账' && ty !== 'Transfer out')) o.车 += a;
+  });
+  return Object.keys(m).sort().map(k => Object.assign({ k }, m[k]));
+}
+function openAI() {
+  const D = S.dd, rows = monthAI(D), mx = Math.max(1, ...rows.map(r => Math.max(r.吃饭, r.车))), cur = today().slice(0, 7);
+  const bar = (v, c) => `<div class="mbar"><i style="width:${Math.round(v / mx * 72)}%;background:${c}"></i><span class="num">${usd(v)}</span></div>`;
+  $('aiBody').innerHTML = `
+    <h3 style="margin:0 0 6px">Claude 点评 <span class="mute2" style="font-weight:500;font-size:13px">${esc(D.set['AI点评日期'] || '')}</span></h3>
+    ${String(D.set['AI点评'] || '').split(/\n+/).map(p => `<p class="aip">${esc(p)}</p>`).join('')}
+    <h3 style="margin:18px 0 4px">每个月吃饭和车花了多少</h3>
+    <div class="legend"><span><i style="background:#257de0"></i>吃饭（含外卖）</span><span><i style="background:#00b894"></i>车（充电 加油 过路费 车贷 保险 停车）</span></div>
+    <div class="mtab">${rows.map(r => `<div class="mrow"><div class="mk">${+r.k.slice(5)}月${r.k === cur ? '<small>到今天</small>' : ''}</div><div>${bar(r.吃饭, '#257de0')}${bar(r.车, '#00b894')}</div></div>`).join('')}</div>
+    <p style="margin-top:14px"><button class="pri" id="aiClose" style="width:100%">知道了</button></p>`;
+  $('aiSheet').classList.add('on');
+  S.aiSeen = D.set['AI点评日期'] || ''; try { localStorage.setItem('zb_aiseen', S.aiSeen); } catch (e) {}
+  const b = document.querySelector('#aiOpen i'); if (b) b.remove();
+  $('aiClose').onclick = closeAI;
+}
+document.addEventListener('click', e => { if (e.target && e.target.id === 'aiSheet') closeAI(); });
+function closeAI() { $('aiSheet').classList.remove('on'); }
 function show(v) { document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === v)); document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); scrollTo(0, 0); if (v === 'plan' && S.drawPlan) S.drawPlan(); if (v === 'subs' && S.drawSubs) S.drawSubs(); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
 function showLogin(msg) { $('login').style.display = 'block'; $('lgKey').value = S.key; $('lgErr').textContent = msg || ''; }
