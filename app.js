@@ -179,6 +179,7 @@ function renderHome() {
       ${saved ? `<div class="calc num">从 ${md(planStart)} 开始，比上限${saved >= 0 ? '少花了 ' + usd(saved) : '多花了 ' + usd(-saved)}</div>` : ''}
       <div class="calc">${esc(ageTxt)}</div>
     </div>`; })()}
+    ${D.set['AI点评'] ? `<div class="card ai"><h3><span>Claude 本周点评</span><span class="mute2">${esc(D.set['AI点评日期'] || '')}</span></h3>${String(D.set['AI点评']).split(/\n+/).map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}
     <div class="card"><h3><span>即将扣款</span><span class="mute2">前一天会提醒你</span></h3>
       <div class="scroll3">${up.map(x => `<div class="tx"><div>${esc(x.名称)}<small>${fmtDay(x.due)}${x.类别 ? ' · ' + esc(x.类别) : ''}</small></div><b class="num${x.due === addD(t, 1) ? ' soon' : ''}">${usd2(x.金额)}</b></div>`).join('') || '<div class="empty">35 天内没有扣款</div>'}</div></div>
     ${fundTxt}
